@@ -1,131 +1,98 @@
-# Toda & Yamamoto (1995) Causality Test in R
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.20517154-blue)](https://doi.org/10.5281/zenodo.20517154)
+# toda.yamamoto
 
-A simple R implementation of the modified Wald test for Granger non-causality in possibly integrated or cointegrated VAR systems following Toda & Yamamoto (1995).
+Toda–Yamamoto (1995) Granger non-causality test for VAR models estimated in levels with R.
 
-## Description
+`toda.yamamoto()` takes a VAR fitted with `vars::VAR()`, re-estimates it as a lag-augmented VAR (LA-VAR) with `p + d.max` lags and, for every ordered pair of variables, computes the modified Wald test of the null hypothesis that the first `p` lags of the *cause* variable have zero coefficients in the equation of the *effect* variable. Under the null hypothesis the statistic is asymptotically chi-squared with `p` degrees of freedom, whether the series are stationary, integrated or cointegrated, so no pre-test for cointegration is needed.
 
-This function implements the Toda-Yamamoto procedure for testing Granger causality in levels VAR models. The approach estimates a (*p* + *d_max*)-th order lag-augmented VAR (LA-VAR) and computes the Wald statistic over the first *p* coefficient matrices only, ignoring the last *d_max* augmentation lags. This guarantees an asymptotic chi-square distribution with *p* degrees of freedom regardless of the integration or cointegration properties of the data.
+## Method in brief
 
-## Reference
+1. Choose the number of lags `p` of the VAR in levels (for example with `vars::VARselect()`) and check that the residuals show no serial correlation.
+2. Choose `d.max`, the maximum order of integration suspected among the variables (for example from unit root tests).
+3. Estimate a VAR with `p + d.max` lags. Test only the coefficients of the first `p` lags of the cause variable; the extra `d.max` lags are estimated but not restricted.
 
-Toda, H. Y., & Yamamoto, T. (1995). Statistical inference in vector autoregressions with possibly integrated processes. *Journal of Econometrics*, 66(1-2), 225-250.
+Validity condition: Toda and Yamamoto (1995) show that the chi-squared limit holds as long as the order of integration does not exceed the true lag length of the VAR. The function warns when `p < d.max`.
 
 ## Installation
 
-```r
-# Install dependencies
-install.packages(c("vars", "aod"))
+The function is a single file. Load it from a local copy or directly from GitHub:
 
-# Load the function
+```r
+install.packages(c("vars", "aod"))   # dependencies
+
 source("toda.yamamoto.R")
+# or
+source("https://raw.githubusercontent.com/emmanuel-anguianopita/Toda_yamamoto_causality_test_R/main/toda.yamamoto.R")
 ```
+
+It is not yet distributed through CRAN.
 
 ## Usage
 
 ```r
-toda.yamamoto(var.model, d.max = 1L, verbose = FALSE)
-```
-
-## Arguments
-
-| Argument | Description |
-|---|---|
-| `var.model` | A `varest` object estimated with `vars::VAR()`. See details below. |
-| `d.max` | Maximum order of integration suspected in the process (default 1). Must be set by the user based on prior unit root testing. |
-| `verbose` | Logical. If `TRUE`, prints the exact restrictions applied in each test (default `FALSE`). |
-
-## Details
-
-### How to prepare the input model
-
-The function receives a VAR model estimated with `p - 1` lags — that is, one lag fewer than the true VAR order — and internally estimates the LA-VAR with `(p - 1) + d_max` total lags. This design allows the user to select the optimal lag length via information criteria and then pass that model directly to the function.
-
-**Step 1.** Select the optimal lag length using an information criterion:
-
-```r
 library(vars)
 
-lag_sel <- VARselect(Y, lag.max = 12, type = "const")
-p_opt <- lag_sel$selection["AIC(n)"]
+data(Canada)
+
+# 1. Number of lags p. VARselect() returns the selected p, not p - 1.
+p <- as.integer(VARselect(Canada, lag.max = 8, type = "const")$selection["AIC(n)"])
+
+# 2. VAR in levels with p lags
+fit <- VAR(Canada, p = p, type = "const")
+
+# 3. Toda-Yamamoto test, assuming at most I(1) variables
+res <- toda.yamamoto(fit, d.max = 1)
+res
 ```
 
-**Step 2.** Estimate the VAR with `p_opt` lags and verify that the residuals show no serial correlation:
+Important: `var.model` must be estimated with the final number of lags `p`. The function adds `d.max` lags itself.
+
+### Arguments
+
+| Argument    | Description |
+|-------------|-------------|
+| `var.model` | A `varest` object created by `vars::VAR()`, with the series in levels. Models with restrictions, seasonal dummies (`season`) or exogenous regressors (`exogen`) are not supported (see Limitations). |
+| `d.max`     | Maximum order of integration suspected (non-negative whole number, default 1). With `d.max = 0` the function computes the conventional Wald test of the levels VAR. |
+| `verbose`   | If `TRUE`, a message lists the coefficients restricted in each test (default `FALSE`). |
+| `bg.lags`   | Lags of the multivariate Breusch–Godfrey serial correlation test on the LA-VAR (default 12). Use `NULL` to skip it. If the test cannot be computed, for example with a short sample, a warning is issued. |
+
+### Output
+
+`toda.yamamoto()` returns an object of class `"toda.yamamoto"`. Printing it shows the test for each ordered pair, the adjusted R-squared of each equation and the Breusch–Godfrey test. Assigning the result prints nothing; print the object to see the output. Components:
+
+| Component         | Content |
+|-------------------|---------|
+| `ty.results`      | Data frame with `cause`, `effect`, `chisq`, `pvalue` and `df` for every ordered pair |
+| `ty.augmented_var`| The estimated LA-VAR (`varest`) |
+| `ty.wald`         | List of `aod::wald.test` objects, named `cause_causes_effect` |
+| `ty.bg`, `ty.bg.lags` | Breusch–Godfrey test object (or `NULL`) and the lags used |
+| `ty.regressors`   | Names of the regressors of the LA-VAR |
+| `ty.r2`           | Adjusted R-squared of each equation |
+| `ty.p`, `ty.d.max`, `ty.lags`, `ty.type` | `p`, `d.max`, `p + d.max` and the deterministic terms |
 
 ```r
-var_mod <- VAR(Y, p = p_opt, type = "const")
-serial.test(var_mod, lags.pt = 12, type = "BG")
+res$ty.results          # one row per ordered pair
+res$ty.wald[["e_causes_U"]]
 ```
 
-**Step 3.** Pass the model to `toda.yamamoto()` and specify `d.max` based on your unit root tests. The function will automatically estimate the LA-VAR with `p_opt + d.max` total lags:
+## Limitations
 
-```r
-res <- toda.yamamoto(var_mod, d.max = 1)
-```
+- **Exogenous regressors (`exogen`) are not supported.** The function re-estimates the VAR from the series stored in `var.model` with `p + d.max` lags and the same deterministic terms (`type`). It does not carry exogenous regressors into the lag-augmented VAR, so a model fitted with `exogen` returns an error instead of a test that ignores them.
+- **Seasonal dummies (`season`) are not supported**, for the same reason. A model fitted with `season` returns an error. Deterministic terms are limited to those of the `type` argument of `vars::VAR()` (`"const"`, `"trend"`, `"both"` or `"none"`).
+- **Restricted VARs are not supported.** A model modified with `vars::restrict()` returns an error.
+- At least two variables with unique column names are required.
 
-### What d.max to use
+## Interpretation
 
-`d.max` is the maximum order of integration suspected in any variable in the system. It must be determined externally via unit root tests (ADF, KPSS, PP) before calling the function:
+- The null hypothesis of each test is that the `cause` variable does not Granger-cause the `effect` variable, conditional on the other variables of the system.
+- Each row tests one cause in one equation; blocks of variables are not tested.
+- The choice of `p` and `d.max` is the user's responsibility. A `d.max` that is too low can distort the size of the test; a higher `d.max` costs some power. Check the residuals of the VAR for serial correlation.
+- Granger causality is predictive precedence, not structural causality.
 
-- If all variables are I(1): `d.max = 1`
-- If any variable may be I(2): `d.max = 2`
+## Reference
 
-### Restriction logic
+Toda, H. Y. and Yamamoto, T. (1995). Statistical inference in vector autoregressions with possibly integrated processes. *Journal of Econometrics*, 66(1–2), 225–250. https://doi.org/10.1016/0304-4076(94)01616-8
 
-The Wald statistic is computed over `seq_len(p_opt)` — exactly the first `p_opt` coefficient lags of the causal variable. The augmentation lags `p_opt + 1` through `p_opt + d_max` are included in the LA-VAR estimation but are not restricted, consistent with Toda & Yamamoto (1995, p. 230).
+## Citation and licence
 
-## Output
+Archived on Zenodo: https://zenodo.org/records/20517154. Licence: GPL-3.0-only. See `LICENSE`.
 
-The function prints to console:
-
-- Wald test results for all directional pairs with significance stars
-- Adjusted R-squared per equation
-- Multivariate Breusch-Godfrey LM test with 12 lags
-
-And returns invisibly a named list:
-
-| Element | Description |
-|---|---|
-| `ty.results` | `data.frame` with `cause`, `effect`, `chisq`, `pvalue` |
-| `ty.augmented_var` | `varest` object of the estimated LA-VAR(*p* + *d_max*) |
-| `ty.wald` | List of `wald.test` objects, one per directional pair |
-| `ty.bg` | `serial.test` object (BG test, 12 lags) |
-| `ty.regressors` | Character vector of LA-VAR regressor names |
-| `ty.r2` | Named vector of adjusted R-squared per equation |
-
-## Example
-
-```r
-library(vars)
-source("toda_yamamoto.R")
-
-# Simulate two I(1) series
-set.seed(42)
-Y <- apply(matrix(rnorm(200 * 2), 200, 2), 2, cumsum)
-colnames(Y) <- c("x1", "x2")
-
-# Step 1: select lag length
-lag_sel <- VARselect(Y, lag.max = 12, type = "const")
-p_opt   <- lag_sel$selection["AIC(n)"]
-
-# Step 2: estimate VAR and check serial correlation
-var_mod <- VAR(Y, p = p_opt, type = "const")
-serial.test(var_mod, lags.pt = 12, type = "BG")
-
-# Step 3: run Toda-Yamamoto with d_max = 1
-res <- toda.yamamoto(var_mod, d.max = 1)
-
-# Access results
-res$ty.results
-res$ty.augmented_var
-res$ty.r2
-```
-
-## Dependencies
-
-- [`vars`](https://CRAN.R-project.org/package=vars) — VAR estimation and serial correlation test
-- [`aod`](https://CRAN.R-project.org/package=aod) — Wald test
-
----
-
-> **Note:** This function is provided as-is for research and educational purposes. The user is solely responsible for the correct specification of the model, including the selection of the lag length *p* and the maximum order of integration *d_max*. Any errors arising from incorrect model specification, inappropriate use of the function, or misinterpretation of results are the sole responsibility of the user.
