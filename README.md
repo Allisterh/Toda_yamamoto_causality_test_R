@@ -94,5 +94,6 @@ Toda, H. Y. and Yamamoto, T. (1995). Statistical inference in vector autoregress
 
 ## Citation and licence
 
-Archived on Zenodo: https://zenodo.org/records/20517154. Licence: GPL-3.0-only. See `LICENSE`.
+Cite as: Anguiano Pita, J. E. (2026). *toda.yamamoto: Toda-Yamamoto (1995) Granger non-causality test in R* (version 1.1.0). Zenodo. https://doi.org/10.5281/zenodo.20517153
 
+Licence: GPL-3.0-only. See `LICENSE`.
