@@ -1,4 +1,5 @@
 # toda.yamamoto
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20517153.svg)](https://doi.org/10.5281/zenodo.20517153)
 
 Toda–Yamamoto (1995) Granger non-causality test for VAR models estimated in levels with R.
 
